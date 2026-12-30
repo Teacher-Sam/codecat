@@ -2,6 +2,7 @@
 Thumbs.db
 *.log
 __pycache__/
+supabase/.temp/
 *.pyc
 
 # 全站密碼等本機私密設定

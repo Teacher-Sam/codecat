@@ -39,7 +39,7 @@ const Runner = {
           language_id: CONFIG.JAVA_LANGUAGE_ID,
           stdin: this.utf8ToBase64(stdin || ""),
         }),
-        signal: AbortSignal.timeout(35000),
+        signal: AbortSignal.timeout(105000),
       });
     } catch {
       throw new Error("執行服務連線失敗或逾時，請稍後再試");

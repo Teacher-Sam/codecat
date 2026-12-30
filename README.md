@@ -4,7 +4,7 @@
 
 專案 ID：`snakify_practice_platform`
 
-適合小團體教學，網站使用 GitHub Pages，帳號與進度使用 Supabase，執行程式透過 Judge0 CE。請先完成[執行服務設定](docs/JUDGE0_SETUP.md)。
+適合小團體教學，網站使用 GitHub Pages，帳號與進度使用 Supabase，執行程式透過 OnlineCompiler.io。請先完成[執行服務設定](docs/JUDGE0_SETUP.md)。
 
 ---
 

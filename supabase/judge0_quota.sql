@@ -1,29 +1,37 @@
--- Reserve a slot before contacting RapidAPI, including for concurrent requests.
-create table if not exists public.judge0_usage (
-  usage_day date not null,
-  student_id uuid not null,
-  runs integer not null,
-  primary key (usage_day, student_id)
+-- Shared across all Edge Function instances. Expired leases recover from crashes.
+create table if not exists public.compiler_runs (
+  id uuid primary key default gen_random_uuid(),
+  started_at timestamptz not null,
+  finished_at timestamptz
 );
-alter table public.judge0_usage enable row level security;
-revoke all on public.judge0_usage from public, anon, authenticated;
+create index if not exists compiler_runs_started on public.compiler_runs (started_at);
+alter table public.compiler_runs enable row level security;
+revoke all on public.compiler_runs from public, anon, authenticated;
 
-create or replace function public.reserve_judge0_run(student uuid, daily_limit integer)
-returns boolean
+create or replace function public.compiler_slot(release_id uuid default null)
+returns text
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  today date := (now() at time zone 'Asia/Taipei')::date;
+  current_time_utc timestamptz;
+  slot_id uuid;
 begin
-  perform pg_catalog.pg_advisory_xact_lock(81263543);
-  if (select coalesce(sum(runs), 0) from public.judge0_usage where usage_day = today) >= daily_limit then
-    return false;
+  if release_id is not null then
+    update public.compiler_runs set finished_at = clock_timestamp() where id = release_id;
+    return 'released';
   end if;
-  insert into public.judge0_usage (usage_day, student_id, runs)
-  values (today, student, 1)
-  on conflict (usage_day, student_id) do update set runs = public.judge0_usage.runs + 1;
-  return true;
+  perform pg_catalog.pg_advisory_xact_lock(81263543);
+  current_time_utc := clock_timestamp();
+  if (select count(*) from public.compiler_runs
+      where started_at > current_time_utc - interval '60 seconds') >= 60
+     or (select count(*) from public.compiler_runs
+      where started_at > current_time_utc - interval '35 seconds' and finished_at is null) >= 4 then
+    return 'busy';
+  end if;
+  delete from public.compiler_runs where started_at < current_time_utc - interval '2 minutes';
+  insert into public.compiler_runs (started_at) values (current_time_utc) returning id into slot_id;
+  return slot_id::text;
 end;
 $$;
-revoke all on function public.reserve_judge0_run(uuid, integer) from public, anon, authenticated;
-grant execute on function public.reserve_judge0_run(uuid, integer) to service_role;
+revoke all on function public.compiler_slot(uuid) from public, anon, authenticated;
+grant execute on function public.compiler_slot(uuid) to service_role;
