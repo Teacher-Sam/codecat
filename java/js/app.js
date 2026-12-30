@@ -549,6 +549,10 @@ const App = {
         const result = await Runner.runOneTest(code, problem.tests[i], i);
         results.push(result);
         this.applyTestResult(i, result);
+        if (result.stop) {
+          this.setOutput(this.formatProgramOutput(result), "error");
+          return;
+        }
       }
 
       const allPass = results.every((r) => r.pass);
@@ -657,8 +661,7 @@ const App = {
 
         if (result.ok) {
           const out = result.stdout || "(無輸出)";
-          const extra = result.via === "piston" ? "\n\n（經 Piston 備用 API 執行）" : "";
-          this.setOutput(out + extra, "success");
+          this.setOutput(out, "success");
         } else {
           this.setOutput(result.stderr || "執行失敗", "error");
         }

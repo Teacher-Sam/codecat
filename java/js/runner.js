@@ -19,95 +19,46 @@ const Runner = {
     return new TextDecoder().decode(bytes);
   },
 
-  async runWithJudge0(sourceCode, stdin) {
-    const response = await fetch(CONFIG.JUDGE0_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        source_code: this.utf8ToBase64(sourceCode),
-        language_id: CONFIG.JAVA_LANGUAGE_ID,
-        stdin: this.utf8ToBase64(stdin || ""),
-      }),
-    });
-
-    let result;
-    try {
-      result = await response.json();
-    } catch {
-      throw new Error(`Judge0 回應錯誤 (${response.status})`);
-    }
-
-    if (!response.ok) {
-      throw new Error(result.error || result.message || `Judge0 回應錯誤 (${response.status})`);
-    }
-
-    const stdout = this.base64ToUtf8(result.stdout);
-    const stderr = this.base64ToUtf8(result.stderr);
-    const compileOutput = this.base64ToUtf8(result.compile_output);
-    const statusId = result.status?.id;
-
-    if (statusId === 3) {
-      return { ok: true, stdout, stderr };
-    }
-
-    const message =
-      compileOutput ||
-      stderr ||
-      result.message ||
-      result.status?.description ||
-      "執行失敗";
-
-    return { ok: false, stdout, stderr: message };
-  },
-
-  async runWithPiston(sourceCode, stdin) {
-    const response = await fetch(CONFIG.PISTON_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        language: "java",
-        version: CONFIG.PISTON_JAVA_VERSION,
-        files: [{ name: "Main.java", content: sourceCode }],
-        stdin: stdin || "",
-      }),
-    });
-
-    if (!response.ok) {
-      if (response.status === 401) {
-        throw new Error("Piston 需要授權（備援 API 不可用）");
-      }
-      throw new Error(`Piston 回應錯誤 (${response.status})`);
-    }
-
-    const result = await response.json();
-    const run = result.run || {};
-    const compile = result.compile || {};
-
-    if (compile.code !== 0 && compile.code != null) {
-      return { ok: false, stdout: run.stdout || "", stderr: compile.stderr || compile.output || "編譯失敗" };
-    }
-
-    if (run.code !== 0 && run.code != null) {
-      return { ok: false, stdout: run.stdout || "", stderr: run.stderr || "執行失敗" };
-    }
-
-    return { ok: true, stdout: run.stdout || "", stderr: run.stderr || "" };
-  },
-
   async run(sourceCode, stdin) {
+    const client = UserAccount.getClient();
+    const session = await client?.auth.getSession();
+    const token = session?.data?.session?.access_token;
+    if (!token) throw new Error("請先登入再執行程式");
+
+    let response;
     try {
-      return await this.runWithJudge0(sourceCode, stdin);
-    } catch (judge0Error) {
-      try {
-        const fallback = await this.runWithPiston(sourceCode, stdin);
-        fallback.via = "piston";
-        return fallback;
-      } catch (pistonError) {
-        throw new Error(
-          `無法執行程式。Judge0: ${judge0Error.message}；Piston: ${pistonError.message}`
-        );
-      }
+      response = await fetch(`${CONFIG.SUPABASE_URL}/functions/v1/run-code`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: CONFIG.SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          source_code: this.utf8ToBase64(sourceCode),
+          language_id: CONFIG.JAVA_LANGUAGE_ID,
+          stdin: this.utf8ToBase64(stdin || ""),
+        }),
+        signal: AbortSignal.timeout(35000),
+      });
+    } catch {
+      throw new Error("執行服務連線失敗或逾時，請稍後再試");
     }
+    const result = await response.json().catch(() => null);
+    if (response.status === 404) throw new Error("執行服務尚未部署，請聯絡管理員");
+    if (response.status === 401) throw new Error("請重新登入");
+    if (!response.ok || !result?.status) {
+      throw new Error(result?.error || "執行服務暫時無法使用，請稍後再試");
+    }
+    const stdout = this.base64ToUtf8(result.stdout);
+    if (result.status.id === 3) return { ok: true, stdout };
+    return {
+      ok: false,
+      stdout,
+      compileError: result.status.id === 6,
+      stderr: this.base64ToUtf8(result.compile_output) ||
+        this.base64ToUtf8(result.stderr) || result.status.description || "執行失敗",
+    };
   },
 
   async evaluateTest(sourceCode, test, index) {
@@ -126,6 +77,7 @@ const Runner = {
           expected,
           actual,
           error: result.stderr,
+          stop: result.compileError,
         };
       }
 
@@ -145,6 +97,7 @@ const Runner = {
         expected,
         actual: "",
         error: error.message,
+        stop: true,
       };
     }
   },
@@ -156,7 +109,9 @@ const Runner = {
   async runTests(sourceCode, tests) {
     const results = [];
     for (let i = 0; i < tests.length; i++) {
-      results.push(await this.evaluateTest(sourceCode, tests[i], i));
+      const result = await this.evaluateTest(sourceCode, tests[i], i);
+      results.push(result);
+      if (result.stop) break;
     }
     return results;
   },

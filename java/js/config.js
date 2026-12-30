@@ -16,10 +16,7 @@ const CONFIG = {
   // 忘記密碼信中的跳轉網址（留空則自動用目前網址 + reset-password.html）
   PASSWORD_RESET_REDIRECT: "",
 
-  JUDGE0_URL: "https://ce.judge0.com/submissions?base64_encoded=true&wait=true",
   JAVA_LANGUAGE_ID: 62,
-  PISTON_URL: "https://emkc.org/api/v2/piston/execute",
-  PISTON_JAVA_VERSION: "15.0.2",
 
   AUTH_KEY: "snakify_practice_platform_site_gate",
   PROGRESS_KEY: "snakify_practice_platform_java_progress",
